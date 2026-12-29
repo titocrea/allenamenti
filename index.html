@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1A1A1B">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XIOp8VP13vWh9+fQgtFoD/buh33BROFDmmrABlA1wZ0='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-q1lAFCeG+9QyQD3ThIy6vjkUUFwiy9PYrA480fw9+3U='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -1932,7 +1932,10 @@ const LS = {
   set(k, v) {
     try {
       v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v));
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      return false;
+    }
   },
 };
 
@@ -1987,7 +1990,14 @@ const FORMA = {
     ['n', 'ex'],
   ),
   exercises: campi(
-    { n: testo, g: (v) => (G[v] ? v : undefined), q: uno(Object.keys(EQ)), x: uno(Object.keys(KX)), a: muscoli, b: muscoli },
+    {
+      n: testo,
+      g: (v) => (Number.isInteger(v) && G[v] ? v : undefined),
+      q: uno(Object.keys(EQ)),
+      x: uno(Object.keys(KX)),
+      a: muscoli,
+      b: muscoli,
+    },
     ['n', 'g', 'q'],
   ),
   meta: campi(
@@ -2000,6 +2010,8 @@ const FORMA = {
 };
 
 /* ---------- dati ---------- */
+const VERSIONE = '9, 29 dicembre 2026';
+let protetti = null; /* il telefono promette di non cancellare i dati da solo? null = non lo dice */
 const S = { routines: {}, sessions: {}, exercises: {}, meta: {} };
 let db = null,
   DL = null,
@@ -2058,14 +2070,14 @@ function flush(path) {
 }
 addEventListener('online', () => Object.keys(P).forEach(flush));
 let lt;
+let avvisato = false; /* memoria piena durante la seduta: si dice una volta sola */
 function saveW() {
   if (!W) return;
   W.upd = Date.now();
-  if (W.edit) {
-    LS.set('allenamenti-live', W);
-    return;
-  }
-  LS.set('allenamenti-live', W);
+  const scritta = LS.set('allenamenti-live', W);
+  if (!scritta && !avvisato) toast('Memoria piena: non chiudere l’app prima di aver salvato');
+  avvisato = !scritta;
+  if (W.edit) return;
   clearTimeout(lt);
   lt = setTimeout(() => W && !W.edit && put('live/current', clone(W)), 1500);
 }
@@ -2242,12 +2254,16 @@ function plan(x, j) {
     const st = step(x.e, g.k);
     if (z.q >= 3) {
       why = `Restavano ${qn(z.q)} ripetizioni ${IC.to} `;
-      if (md === 'k') {
+      /* ripetizioni possibili col gradino in più, secondo la serie appena fatta; sotto il minimo della scheda il gradino è troppo grande */
+      const possibili = z.k ? Math.floor(((z.k * (1 + (z.r + z.q) / 30)) / (g.k + st) - 1) * 30 + 1e-9) : g.r;
+      if (md === 'k' && possibili >= Math.min(rng(x.tgt)[0], g.r)) {
         g.k += st;
+        g.r = Math.min(g.r, possibili);
         why += `<em>+${nf(st)} kg</em>`;
       } else {
-        g.r += 1;
-        why += '<em>+1 ripetizione</em>';
+        const n = md === 'k' && z.q > 3 ? 2 : 1;
+        g.r += n;
+        why += `<em>+${n} ripetizion${n > 1 ? 'i' : 'e'}</em>`;
       }
     } else if (z.q === 0) {
       why = `<b class="qn q0">Al limite</b> ${IC.to} `;
@@ -2880,7 +2896,11 @@ const V = {
       })
       .join('')}</div><button class="btn" data-a="newr">${IC.plus}Nuova scheda</button>
   <h2>Riscaldamento e stretching</h2><button class="r" data-a="gen">${gic}<span><b>Stretching e mobilità</b><small>${gen().length} esercizi, ${gen().filter((x) => x.g).length} solo per le gambe</small></span><span>${gmin('g')} min</span></button>
-  <h2>Impostazioni</h2><button class="sw${adapt() ? ' on' : ''}" data-a="adapt" role="switch" aria-checked="${adapt()}"><span>Adatta l’obiettivo alla fatica<small>La risposta dopo ogni serie cambia quella successiva</small></span><i></i></button><div class="ln" style="align-items:center"><span>Figure degli esercizi<br><small>${Object.keys(FIGS).length ? Object.keys(FIGS).length + ' caricate' : 'nessuna: al loro posto il nome del muscolo'}</small></span><label class="btn" style="margin:0;width:auto">Carica<input type="file" accept=".json,application/json" id="fg" style="position:absolute;width:1px;height:1px;opacity:0"></label></div><div class="btns"><button class="btn" data-a="export">Esporta backup</button><label class="btn">Importa backup<input type="file" accept=".json,application/json" id="bk" style="position:absolute;width:1px;height:1px;opacity:0"></label></div>${LOCAL && LS.get('allenamenti-prima') ? '<button class="btn" data-a="undoimp" data-sure="Tocca ancora: tornano i dati di prima">Annulla l’ultima importazione</button>' : ''}`;
+  <h2>Impostazioni</h2><button class="sw${adapt() ? ' on' : ''}" data-a="adapt" role="switch" aria-checked="${adapt()}"><span>Adatta l’obiettivo alla fatica<small>La risposta dopo ogni serie cambia quella successiva</small></span><i></i></button><div class="ln" style="align-items:center"><span>Figure degli esercizi<br><small>${Object.keys(FIGS).length ? Object.keys(FIGS).length + ' caricate' : 'nessuna: al loro posto il nome del muscolo'}</small></span><label class="btn" style="margin:0;width:auto">Carica<input type="file" accept=".json,application/json" id="fg" style="position:absolute;width:1px;height:1px;opacity:0"></label></div><div class="btns"><button class="btn" data-a="export">Esporta backup</button><label class="btn">Importa backup<input type="file" accept=".json,application/json" id="bk" style="position:absolute;width:1px;height:1px;opacity:0"></label></div>${LOCAL && LS.get('allenamenti-prima') ? '<button class="btn" data-a="undoimp" data-sure="Tocca ancora: tornano i dati di prima">Annulla l’ultima importazione</button>' : ''}${
+    LOCAL
+      ? `<p class="note">Versione ${VERSIONE}.<br>${protetti ? 'Dati protetti dalla pulizia automatica del telefono.' : protetti === false ? 'Il telefono può cancellare i dati se resta senza spazio: esporta spesso un backup.' : 'Il telefono non dice se protegge i dati: esporta spesso un backup.'}</p>`
+      : ''
+  }`;
   },
 
   rout() {
@@ -3217,6 +3237,13 @@ const soft = () => {
 
 /* ---------- recupero e fatica ---------- */
 let AC;
+/* su iPhone il suono parte solo dopo un tocco, e si ferma quando il telefono si blocca: va riattivato */
+function suono() {
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext || function () {})();
+    if (AC.state !== 'running') AC.resume?.()?.catch?.(() => {});
+  } catch (e) {}
+}
 function setRest(r) {
   REST = r;
   LS.set('allenamenti-rest', r);
@@ -3401,8 +3428,7 @@ const A = {
     const x = W.ex[c.i],
       s = x.sets[c.j],
       v = val(x, c.j);
-    AC = AC || new (window.AudioContext || window.webkitAudioContext || function () {})();
-    AC.resume?.();
+    suono();
     if (!v.r || (mode(x.e) === 'k' && v.k == null))
       return toast(mode(x.e) === 's' ? 'Scrivi i secondi' : 'Scrivi chili e ripetizioni');
     s.g = plan(x, c.j).r;
@@ -3451,8 +3477,7 @@ const A = {
     scrollTo(0, 0);
   },
   gdo() {
-    AC = AC || new (window.AudioContext || window.webkitAudioContext || function () {})();
-    AC.resume?.();
+    suono();
     const g = W.gen;
     g.end = Date.now() + (g.it[g.i].s + 5) * 1000;
     saveW();
@@ -3865,6 +3890,7 @@ const A = {
 };
 
 document.addEventListener('click', (e) => {
+  if (W && !W.edit) suono();
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   const d = b.dataset;
@@ -3999,21 +4025,24 @@ document.addEventListener('change', (e) => {
         .then((s) => g(JSON.parse(s)))
         .catch(() => toast('File non valido'));
   };
-  const figs = (o) => {
-    let n = 0;
+  /* prima si controlla tutto, poi si scrive: un file rovinato a metà non cambia niente */
+  const buone = (o) => {
+    const b = {};
     for (const k in o) {
       const l = [].concat(o[k]).filter((x) => /^data:image\/(webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(x));
-      if (l.length && /^[\w-]+$/.test(k)) {
-        FIGS[k] = l;
-        n++;
-      }
+      if (l.length && /^[\w-]+$/.test(k)) b[k] = l;
     }
+    return b;
+  };
+  const metti = (b) => {
+    const n = Object.keys(b).length;
+    Object.assign(FIGS, b);
     if (n) idb((s) => s.put(FIGS, 'figs')).catch(() => toast('Figure caricate solo fino alla chiusura'));
     return n;
   };
   if (t.id === 'fg')
     rd(t.files[0], (o) => {
-      const n = o.app === 'allenamenti-figure' || o.app === 'allenamenti' ? figs(o.figs) : 0;
+      const n = o.app === 'allenamenti-figure' || o.app === 'allenamenti' ? metti(buone(o.figs)) : 0;
       if (!n) throw 0;
       toast(n + ' figure caricate');
       render();
@@ -4022,21 +4051,28 @@ document.addEventListener('change', (e) => {
     rd(t.files[0], (o) => {
       if (o.app !== 'allenamenti') throw 0;
       const vuota = !list().length,
-        prima = JSON.stringify(S),
+        figure = buone(o.figs),
         nuovi = Object.entries(o.docs || {}).flatMap(([k, v]) => {
           const [c, id, ...z] = k.split('/'),
             p = Object.hasOwn(FORMA, c) && id && !z.length && codice(id) ? FORMA[c](v) : undefined;
-          return p ? [[k, p]] : [];
+          return p ? [[c, id, p]] : [];
         }),
-        diversi = nuovi.filter(([k, v]) => {
-          const [c, id] = k.split('/');
-          return S[c][id] && JSON.stringify(S[c][id]) !== JSON.stringify(v);
-        }).length;
-      nuovi.forEach(([k, v]) => put(k, v));
-      const f = figs(o.figs);
-      if (!nuovi.length && !f) throw 0;
-      if (LOCAL && nuovi.length) LS.set('allenamenti-prima', vuota ? null : JSON.parse(prima));
-      if (LOCAL && vuota) LS.set('allenamenti-copia', Date.now());
+        diversi = nuovi.filter(([c, id, v]) => S[c][id] && JSON.stringify(S[c][id]) !== JSON.stringify(v)).length;
+      if (!nuovi.length && !Object.keys(figure).length) throw 0;
+      if (LOCAL && nuovi.length) {
+        /* tutto in una scrittura sola: o entra per intero, o restano i dati di prima */
+        const prima = { ...S };
+        if (!LS.set('allenamenti-prima', vuota ? null : S)) return toast('Memoria piena: non ho importato niente');
+        for (const c in S) S[c] = { ...S[c] };
+        nuovi.forEach(([c, id, v]) => (S[c][id] = v));
+        if (!keep()) {
+          Object.assign(S, prima);
+          LS.set('allenamenti-prima', null);
+          return toast('Memoria piena: non ho importato niente');
+        }
+        if (vuota) LS.set('allenamenti-copia', Date.now());
+      } else nuovi.forEach(([c, id, v]) => put(c + '/' + id, v));
+      const f = metti(figure);
       toast(nuovi.length + ' voci importate' + (diversi ? `, ${diversi} sostituite` : '') + (f ? `, ${f} figure` : ''));
       render();
     });
@@ -4059,6 +4095,7 @@ document.addEventListener('submit', (e) => {
 addEventListener('resize', draw);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
+    if (AC) suono();
     tick();
     soft();
   }
@@ -4072,7 +4109,13 @@ const banner = (t) => {
 if (LOCAL) {
   const o = LS.get('allenamenti-data') || window.SEED || {};
   for (const c in S) S[c] = clone(o[c] || {});
-  navigator.storage?.persist?.();
+  navigator.storage
+    ?.persist?.()
+    .then((v) => {
+      protetti = v;
+      soft();
+    })
+    .catch(() => {});
   if (location.protocol === 'https:') navigator.serviceWorker?.register('sw.js').catch(() => {});
 }
 if (W) {
