@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1A1A1B">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-q1lAFCeG+9QyQD3ThIy6vjkUUFwiy9PYrA480fw9+3U='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gSuafHEuuiA7PYDM9mdiTabbX3iLvjuXRmTNeIzoeuc='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -2010,7 +2010,7 @@ const FORMA = {
 };
 
 /* ---------- dati ---------- */
-const VERSIONE = '9, 29 dicembre 2026';
+const VERSIONE = '10, 29 dicembre 2026';
 let protetti = null; /* il telefono promette di non cancellare i dati da solo? null = non lo dice */
 const S = { routines: {}, sessions: {}, exercises: {}, meta: {} };
 let db = null,
@@ -2029,13 +2029,14 @@ const E = (id) => {
 const Q = {};
 const LOCAL = !window.claude; /* versione autonoma: nessun server, dati solo su questo dispositivo */
 const keep = () => {
-  try {
-    localStorage.setItem('allenamenti-data', JSON.stringify(S));
-    return true;
-  } catch (e) {
-    toast('Memoria del telefono piena: esporta un backup');
-    return false;
+  if (LS.set('allenamenti-data', S)) return true;
+  /* i dati valgono più della copia per annullare un'importazione */
+  if (LS.get('allenamenti-prima')) {
+    LS.set('allenamenti-prima', null);
+    if (LS.set('allenamenti-data', S)) return true;
   }
+  toast('Memoria del telefono piena: esporta un backup');
+  return false;
 };
 function put(path, val) {
   const [c, id] = path.split('/');
@@ -3812,10 +3813,19 @@ const A = {
     go('newex');
   },
   undoimp() {
-    const o = LS.get('allenamenti-prima');
-    if (!o) return;
-    for (const c in S) S[c] = o[c] || {};
-    if (!keep()) return;
+    const voci = LS.get('allenamenti-prima'),
+      ora = { ...S };
+    if (!Array.isArray(voci)) return;
+    for (const c in S) S[c] = { ...S[c] };
+    voci.forEach(([c, id, v]) => {
+      if (v) S[c][id] = v;
+      else delete S[c][id];
+    });
+    if (!keep()) {
+      Object.assign(S, ora);
+      LS.set('allenamenti-prima', voci);
+      return;
+    }
     LS.set('allenamenti-prima', null);
     toast('Importazione annullata');
     render();
@@ -4057,18 +4067,23 @@ document.addEventListener('change', (e) => {
             p = Object.hasOwn(FORMA, c) && id && !z.length && codice(id) ? FORMA[c](v) : undefined;
           return p ? [[c, id, p]] : [];
         }),
-        diversi = nuovi.filter(([c, id, v]) => S[c][id] && JSON.stringify(S[c][id]) !== JSON.stringify(v)).length;
+        cambia = nuovi.filter(([c, id, v]) => JSON.stringify(S[c][id]) !== JSON.stringify(v)),
+        diversi = cambia.filter(([c, id]) => S[c][id]).length,
+        piena = 'Memoria piena: non ho importato niente';
       if (!nuovi.length && !Object.keys(figure).length) throw 0;
       if (LOCAL && nuovi.length) {
         /* tutto in una scrittura sola: o entra per intero, o restano i dati di prima */
-        const prima = { ...S };
-        if (!LS.set('allenamenti-prima', vuota ? null : S)) return toast('Memoria piena: non ho importato niente');
+        const prima = { ...S },
+          dati = Object.values(S).some((x) => Object.keys(x).length);
+        /* per annullare bastano le voci toccate, com'erano: null se non c'erano */
+        if (!LS.set('allenamenti-prima', dati && cambia.length ? cambia.map(([c, id]) => [c, id, S[c][id] || null]) : null))
+          return toast(piena);
         for (const c in S) S[c] = { ...S[c] };
         nuovi.forEach(([c, id, v]) => (S[c][id] = v));
         if (!keep()) {
           Object.assign(S, prima);
           LS.set('allenamenti-prima', null);
-          return toast('Memoria piena: non ho importato niente');
+          return toast(piena);
         }
         if (vuota) LS.set('allenamenti-copia', Date.now());
       } else nuovi.forEach(([c, id, v]) => put(c + '/' + id, v));
