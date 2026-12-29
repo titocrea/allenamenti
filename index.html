@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1A1A1B">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-gSuafHEuuiA7PYDM9mdiTabbX3iLvjuXRmTNeIzoeuc='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0441A2ELEjwLJCrR9UfjACFJVN7f0oMeV0Yqey66c8g='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -2010,7 +2010,7 @@ const FORMA = {
 };
 
 /* ---------- dati ---------- */
-const VERSIONE = '10, 29 dicembre 2026';
+const VERSIONE = '11, 29 dicembre 2026';
 let protetti = null; /* il telefono promette di non cancellare i dati da solo? null = non lo dice */
 const S = { routines: {}, sessions: {}, exercises: {}, meta: {} };
 let db = null,
@@ -3820,6 +3820,13 @@ const A = {
     voci.forEach(([c, id, v]) => {
       if (v) S[c][id] = v;
       else delete S[c][id];
+    });
+    /* un esercizio importato e già usato resta: senza, la seduta o la scheda ne perderebbe il nome */
+    const usati = new Set(
+      [W, ...Object.values(S.sessions), ...Object.values(S.routines)].flatMap((o) => (o?.ex || []).map((x) => x.e)),
+    );
+    voci.forEach(([c, id, v]) => {
+      if (c === 'exercises' && !v && usati.has(id)) S[c][id] = ora[c][id];
     });
     if (!keep()) {
       Object.assign(S, ora);
