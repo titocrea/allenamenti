@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1A1A1B">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PXTNiRV2ezsNbZgPCFYi/Icpbjf6Jmls6M8tj5Fccbw='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ysZmP5mlOdr500HXgik3Dr5QmPlzZAgQYnj6vpkcLrM='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -1912,6 +1912,28 @@ textarea {
     font-size: 13px;
   }
 }
+/* pagina Oggi: allenamento già eseguito, con la spunta */
+.r.gia {
+  margin: 8px 0 10px;
+}
+.gia > .ok {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--y);
+  position: relative;
+}
+.gia > .ok:after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 6px;
+  width: 5px;
+  height: 11px;
+  border: solid #1a1a1b;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
 </style>
 </head>
 <body>
@@ -2466,7 +2488,7 @@ const FORMA = {
 };
 
 /* ---------- dati ---------- */
-const VERSIONE = '14, 30 dicembre 2026';
+const VERSIONE = '15, 30 dicembre 2026';
 let protetti = null; /* il telefono promette di non cancellare i dati da solo? null = non lo dice */
 const S = { routines: {}, sessions: {}, exercises: {}, meta: {} };
 let db = null,
@@ -3122,6 +3144,11 @@ const ago = (d) => {
   const n = Math.round((dt(today()) - dt(d)) / 864e5);
   return n === 0 ? 'oggi' : n === 1 ? 'ieri' : n + ' giorni fa';
 };
+/* la seduta che copre il giorno previsto di una scheda: fatta quel giorno o fino a 3 giorni prima */
+const copre = (id, d) =>
+  list().find(
+    (s) => s.d <= d && s.d >= add(d, -3) && (s.r === id || (!s.r && S.routines[id] && wname(s) === rname(S.routines[id]))),
+  );
 const ord = () => Object.entries(S.routines).sort((a, b) => (a[1].day || 9) - (b[1].day || 9));
 const cnt = (x) => {
   const n = (x.pre || []).length;
@@ -3158,34 +3185,39 @@ const palseg = () =>
 const V = {
   oggi() {
     const t = today(),
-      d = wd(t),
       rs = ord(),
-      r = rs.find(([, r]) => r.day === d),
       mo = monday(t),
       L = list(),
       wk = L.filter((s) => s.d >= mo && s.d <= add(mo, 6)),
-      done = r && wk.find((s) => s.d === t);
-    let nx = r,
+      oggi = L.filter((s) => s.d === t),
+      /* allenamenti già fatti: quelli di oggi e quelli dei prossimi giorni eseguiti in anticipo */
+      fatti = [];
+    let nx,
       nd = t;
-    if (!r || done)
-      for (let i = 1; i < 8; i++) {
-        const q = rs.find(([, r]) => r.day === wd(add(t, i)));
-        if (q) {
-          nx = q;
-          nd = add(t, i);
-          break;
-        }
+    for (let i = 0; i < 15 && !nx; i++) {
+      const g = add(t, i),
+        q = rs.find(([, r]) => r.day === wd(g)),
+        s = q && copre(q[0], g);
+      if (s) fatti.push([s, g]);
+      else if (q && (i || !oggi.length)) {
+        nx = q;
+        nd = g;
       }
+    }
+    oggi.forEach((s) => fatti.some(([z]) => z.id === s.id) || fatti.unshift([s, t]));
+    const gia = fatti
+      .map(
+        ([s, g]) =>
+          `<button class="r gia" data-s="${esc(s.id)}">${s.ex[0] ? th(s.ex[0].e, 1) : '<span class="th"></span>'}<span><b>${esc(wname(s).replace(',', ''))}</b><small>${s.d === t ? 'eseguito oggi' + (g > t ? ', previsto ' + dl(g, { weekday: 'long', day: 'numeric' }).toLowerCase() : '') : `eseguito in anticipo il ${dl(s.d, { day: 'numeric', month: 'long' })}`}</small></span><i class="ok" aria-hidden="true"></i></button>`,
+      )
+      .join('');
     if (!nx)
-      return `<div class="top"><span>${dl(t)}</span></div>${ttl('Nessuna scheda', 350, 150)}<p class="empty">Crea una scheda e assegnale un giorno: comparirà qui.</p>${W ? rip() : ''}<button class="btn${W ? '' : ' pri'}" data-a="newr">Crea la scheda</button>${W ? '' : '<button class="btn" data-a="free">Allenamento libero</button>'}`;
+      return `${gia}<div class="top"><span>${dl(t)}</span></div>${ttl('Nessuna scheda', 350, 150)}<p class="empty">Crea una scheda e assegnale un giorno: comparirà qui.</p>${W ? rip() : ''}<button class="btn${W ? '' : ' pri'}" data-a="newr">Crea la scheda</button>${W ? '' : '<button class="btn" data-a="free">Allenamento libero</button>'}`;
     const [id, q] = nx,
       x0 = q.ex[0],
       T = q.ex.map(mk),
-      when =
-        nd === t
-          ? dl(t)
-          : (nd === add(t, 1) ? 'Domani, ' : '') + dl(nd, { weekday: 'long', day: 'numeric', month: 'long' }).toLowerCase();
-    let h = `<div class="top"><span>${when}</span><span>${rsets(q)} serie, circa ${rtime(id, q)} min</span></div>${ttl(rname(q), 350, 150)}`;
+      when = (nd === add(t, 1) ? 'Domani, ' : '') + (nd === add(t, 1) ? dl(nd).toLowerCase() : dl(nd));
+    let h = `${gia}<div class="top"><span>${when}</span><span>${rsets(q)} serie, circa ${rtime(id, q)} min</span></div>${ttl(rname(q), 350, 150)}`;
     if (x0) {
       const x = T[0],
         w = x.sets.findIndex((s) => !wu(s)),
@@ -3220,7 +3252,7 @@ const V = {
       .map((i) => {
         const x = add(mo, i - 1),
           dn = wk.find((s) => s.d === x),
-          pl = rs.some(([, r]) => r.day === i);
+          pl = rs.some(([id, r]) => r.day === i && !copre(id, x));
         return `<div>${DS[i]}<div class="dot${dn ? ' done' : pl ? ' plan' : ''}${x === t ? ' now' : ''}">${+x.slice(8)}</div></div>`;
       })
       .join('')}</div>`;

@@ -1,6 +1,6 @@
 /* Allenamenti: apre l'app senza connessione. Tocca SOLO le memorie che iniziano per "allenamenti-":
    le altre app sullo stesso indirizzo github.io hanno le loro. */
-const V = 'allenamenti-app-8f8abdd0',
+const V = 'allenamenti-app-494c82ae',
   BASE = ['./', 'manifest.webmanifest', 'icon-192.png', 'apple-touch-icon.png'];
 self.addEventListener('install', (e) =>
   e.waitUntil(
